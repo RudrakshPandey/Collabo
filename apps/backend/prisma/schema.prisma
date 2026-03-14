@@ -1,0 +1,153 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  EDITOR
+  VIEWER
+}
+
+enum ActivityType {
+  DOCUMENT_CREATED
+  DOCUMENT_EDITED
+  DOCUMENT_COMMENTED
+  MEMBER_JOINED
+}
+
+model User {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  name           String
+  avatarUrl      String?
+  hashedPassword String?   // null for OAuth-only users
+  googleId       String?   @unique
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  memberships   Membership[]
+  comments      Comment[]
+  replies       Reply[]
+  activities    Activity[]
+  refreshTokens RefreshToken[]
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members    Membership[]
+  documents  Document[]
+  activities Activity[]
+}
+
+model Membership {
+  userId      String
+  workspaceId String
+  role        Role     @default(VIEWER)
+  joinedAt    DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, workspaceId])
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  title       String   @default("Untitled")
+  workspaceId String
+  parentId    String?
+  order       Float    @default(0)
+  icon        String?
+  coverImage  String?
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace  Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent     Document?  @relation("DocumentNesting", fields: [parentId], references: [id])
+  children   Document[] @relation("DocumentNesting")
+  blocks     Block[]
+  comments   Comment[]
+  activities Activity[]
+}
+
+model Block {
+  id         String   @id @default(cuid())
+  documentId String
+  type       String
+  content    Json     @default("{}")
+  order      Float    @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  document Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  comments Comment[]
+}
+
+model Comment {
+  id          String   @id @default(cuid())
+  documentId  String
+  blockId     String
+  authorId    String
+  text        String
+  resolved    Boolean  @default(false)
+  anchorStart Int      @default(0)
+  anchorEnd   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  block    Block    @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  replies  Reply[]
+}
+
+model Reply {
+  id        String   @id @default(cuid())
+  commentId String
+  authorId  String
+  text      String
+  createdAt DateTime @default(now())
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+}
+
+model Activity {
+  id          String       @id @default(cuid())
+  type        ActivityType
+  userId      String
+  workspaceId String
+  documentId  String?
+  meta        Json?
+  createdAt   DateTime     @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  document  Document?  @relation(fields: [documentId], references: [id], onDelete: SetNull)
+}
